@@ -2075,10 +2075,16 @@ function offloadToReduceContainers(loadUnits, mode, allowedTypes, dynamicTypeCho
     changedOverall = false;
 
     // 1) 화물을 하나씩 옮겨보기 — 그 하나만 빼도 나머지가 더 적은 컨테이너에 들어가는지 확인.
+    //    단, 2단으로 이미 묶인 조합(tier === "2단")은 후보에서 제외한다 — OT/FR은 2단 적재를
+    //    지원하지 않는다(오픈탑은 위가 뚫려 있어 위 칸을 고정할 수 없고, 플랫랙은 옆면이 없어
+    //    2단으로 쌓으면 무너질 위험이 있다 — "통합형" 옵션에서 이미 같은 이유로 2단 조합을
+    //    풀어서 낱개로 담는 것과 동일한 원칙). 이 필터가 없으면, 마침 40HC 높이 기준으로는
+    //    2단으로 묶일 수 있었던 화물이 FR/OT의 남는 공간으로 그대로(2단인 채) 옮겨져, 실제로는
+    //    할 수 없는 2단 적재가 FR/OT 결과에 나타나는 문제가 있었다(실제 고객 사례로 확인).
     let improved = true;
     while (improved) {
       improved = false;
-      const candidates = remaining.slice().sort((a, b) => nominalArea(b) - nominalArea(a));
+      const candidates = remaining.filter((u) => u.tier !== "2단").sort((a, b) => nominalArea(b) - nominalArea(a));
       for (const cand of candidates) {
         // 1) 이 화물이 OT/FR의 남는 공간에 실제로 들어가는지부터 시험해본다(사본에).
         const trialOverflow = cloneFlatOverflowBins(overflowBinsFlat);
@@ -2126,6 +2132,9 @@ function offloadToReduceContainers(loadUnits, mode, allowedTypes, dynamicTypeCho
       const binUids = new Set(bin.placements.map((p) => p.items[0].uid));
       const binItems = remaining.filter((u) => binUids.has(u.items[0].uid));
       if (!binItems.length) continue;
+      // 이 컨테이너 안에 2단 조합이 하나라도 있으면 통째로 포기한다 — OT/FR은 2단 적재를
+      // 지원하지 않으므로(위 1차 루프의 설명 참고), 그 조합을 2단인 채로 옮길 수 없다.
+      if (binItems.some((u) => u.tier === "2단")) continue;
 
       const trialOverflow = cloneFlatOverflowBins(overflowBinsFlat);
       const sortedBinItems = binItems.slice().sort((a, b) => nominalArea(b) - nominalArea(a));
