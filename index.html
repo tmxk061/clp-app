@@ -2243,6 +2243,36 @@ function binPackOversize(oversizeUnits, mode) {
     bins.forEach((bin, i) => { bin.index = i + 1; });
     bins.forEach((bin) => { (result[bin.type] = result[bin.type] || []).push(bin); });
   });
+
+  // OT/FR 교차 통합: OT 계열에 들어가는 화물은 치수상 FR 계열(폭 허용치가 OT보다 크거나
+  // 같음)에도 항상 들어간다. 그런데 바로 위 루프는 OT/FR을 완전히 독립적으로 배치하므로,
+  // "폭 때문에 FR을 어차피 하나 열어야 하는 상황"에서도 OT 품목은 절대 그 FR 여유공간으로
+  // 넘어가지 않아 컨테이너가 불필요하게 늘어난다(TCW 2026-12-29 이슈: 5개 품목이
+  // 20FR 1개 + 20OT 1개로 나뉘었지만 실제로는 40FR 1개로 충분한 사례).
+  // FR을 이미 써야 하는 경우에 한해(= FR을 새로 여는 비용이 어차피 발생한 경우에 한해),
+  // 전체 초과화물을 FR 계열 하나로 합쳐 다시 배치해보고, 컨테이너 총수가 줄어들 때만
+  // 채택한다 — "FR은 불가피할 때만 최대한 활용" 기존 정책과 동일한 방향이다.
+  const frBinsNow = (result["20FR"] || []).concat(result["40FR"] || []);
+  const otBinsNow = (result["20OT"] || []).concat(result["40OT"] || []);
+  if (frBinsNow.length && otBinsNow.length) {
+    const totalBinsNow = frBinsNow.length + otBinsNow.length;
+    const allAsLoadUnits = oversizeUnits.map((u) => ({ orientations: unitOrientations(u.l, u.w, u.h, u.freeRotate), weight: u.weight, tier: "1단", items: [u], desc: u.desc }));
+    const combinedSmallFirst = binPackGeneric(allAsLoadUnits, mode, FAMILIES.FR, false);
+    const combinedLargeOnly = binPackGeneric(allAsLoadUnits, mode, ["40FR"], false);
+    let combinedBins = null;
+    if (combinedSmallFirst.unplaceable.length === 0) combinedBins = combinedSmallFirst.bins;
+    if (combinedLargeOnly.unplaceable.length === 0) {
+      if (!combinedBins || combinedLargeOnly.bins.length < combinedBins.length) combinedBins = combinedLargeOnly.bins;
+      else if (combinedBins && combinedLargeOnly.bins.length === combinedBins.length && avgBinUtil(combinedLargeOnly.bins) > avgBinUtil(combinedBins) + 1e-9) combinedBins = combinedLargeOnly.bins;
+    }
+    if (combinedBins && combinedBins.length < totalBinsNow) {
+      combinedBins.forEach((bin, i) => { bin.index = i + 1; });
+      const mergedResult = {};
+      combinedBins.forEach((bin) => { (mergedResult[bin.type] = mergedResult[bin.type] || []).push(bin); });
+      return mergedResult;
+    }
+  }
+
   return result;
 }
 
